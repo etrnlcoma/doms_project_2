@@ -1,0 +1,230 @@
+{
+  "task": {
+    "name": "rigid",
+    "kind": "rigid",
+    "scene": "scene.xml"
+  },
+  "model": {
+    "torso_half_length": 0.2,
+    "thigh_length": 0.45,
+    "foot_radius": 0.02,
+    "shank_mass_per_length": 5.56,
+    "foot_mass": 0.15,
+    "torque_limit": 40.0,
+    "expected_mass_at_L05": 17.64,
+    "actuators": [
+      "hip",
+      "knee",
+      "hip_left",
+      "knee_left"
+    ],
+    "joints": [
+      "hip",
+      "knee",
+      "hip_left",
+      "knee_left"
+    ],
+    "root_joints": [
+      "rootx",
+      "rootz",
+      "rooty"
+    ],
+    "shanks": [
+      "shank",
+      "shank_left"
+    ],
+    "feet": [
+      "foot",
+      "foot_left"
+    ],
+    "torso_body": "torso",
+    "pelvis_body": "thigh",
+    "floor_geom": "floor",
+    "camera": "track"
+  },
+  "sim": {
+    "timestep": 0.001,
+    "frame_skip": 8,
+    "episode_seconds": 10.0
+  },
+  "params": {
+    "L": [
+      0.4,
+      0.6
+    ],
+    "v_cmd": [
+      0.5,
+      2.0
+    ],
+    "bounds": {
+      "L": [
+        0.4,
+        0.6
+      ],
+      "v_cmd": [
+        0.5,
+        2.0
+      ],
+      "EI": [
+        70.0,
+        230.0
+      ],
+      "r": [
+        0.5,
+        2.0
+      ],
+      "beta": [
+        0.0005,
+        0.005
+      ],
+      "f": [
+        -0.06,
+        0.06
+      ],
+      "log_scale": [
+        "r",
+        "beta"
+      ]
+    }
+  },
+  "reset": {
+    "hip": -0.1,
+    "knee": 0.2,
+    "qpos_noise": 0.05,
+    "qvel_noise": 0.1,
+    "place_on_ground": true
+  },
+  "observation": {
+    "size": 31,
+    "groups": [
+      {
+        "name": "torso_height_pitch",
+        "size": 2
+      },
+      {
+        "name": "torso_vel",
+        "size": 3
+      },
+      {
+        "name": "joint_pos",
+        "size": 4
+      },
+      {
+        "name": "joint_vel",
+        "size": 4
+      },
+      {
+        "name": "feet_rel_pelvis",
+        "size": 4
+      },
+      {
+        "name": "feet_contact",
+        "size": 2
+      },
+      {
+        "name": "prev_action",
+        "size": 4
+      },
+      {
+        "name": "v_cmd",
+        "size": 1
+      },
+      {
+        "name": "shank_params",
+        "size": 5
+      },
+      {
+        "name": "gait_phase",
+        "size": 2
+      }
+    ],
+    "normalize": true,
+    "clip": 10.0
+  },
+  "reward": {
+    "weights": {
+      "velocity": 1.0,
+      "alive": 1.0,
+      "gait": 0.5,
+      "energy": -0.3,
+      "tilt": -0.2,
+      "smoothness": -0.01,
+      "fall": -5.0
+    },
+    "energy_schedule": {
+      "success_threshold": 0.8,
+      "window": 100,
+      "ramp_steps": 2000000
+    }
+  },
+  "gait": {
+    "period": 0.8
+  },
+  "termination": {
+    "min_height_ratio": 0.6,
+    "max_tilt": 1.0
+  },
+  "ppo": {
+    "seed": 0,
+    "device": "cpu",
+    "n_envs": 16,
+    "total_timesteps": 10000000,
+    "learning_rate": 0.0003,
+    "n_steps": 1024,
+    "batch_size": 4096,
+    "n_epochs": 10,
+    "gamma": 0.995,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "normalize_reward": true,
+    "policy": {
+      "pi": [
+        256,
+        256
+      ],
+      "vf": [
+        256,
+        256
+      ],
+      "activation": "tanh",
+      "log_std_init": -0.5
+    }
+  },
+  "eval": {
+    "L": [
+      0.4,
+      0.45,
+      0.5,
+      0.55,
+      0.6
+    ],
+    "v_cmd": [
+      0.5,
+      0.75,
+      1.0,
+      1.25,
+      1.5,
+      1.75,
+      2.0
+    ],
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "warmup_seconds": 2.0,
+    "measure_seconds": 10.0,
+    "min_success": 0.9
+  },
+  "output": {
+    "logs_dir": "logs/rigid",
+    "results_dir": "results/rigid",
+    "checkpoint_every": 500000
+  },
+  "_dir": "/home/ilya/itmo/optimization/Project/src/tasks/rigid"
+}

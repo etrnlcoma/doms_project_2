@@ -1,0 +1,64 @@
+# Тот же проект без контейнера, на хосте:  uv sync,  затем те же команды `uv run ...` без docker compose.
+#
+# Контейнер:
+#   docker compose build                                          # после изменения pyproject.toml / uv.lock
+#   docker compose run --rm dev                                   # shell в контейнере
+#   docker compose up viewer                                      # окно MuJoCo с src/tasks/rigid/scene.xml
+#   MJCF=src/tasks/flex/scene.xml docker compose up viewer        # другая задача
+#
+# Обучение и просмотр политики rigid (папки запусков: logs/rigid/<дата_время>_<name>):
+#   docker compose run --rm dev uv run python -m tasks.rigid.train --name base
+#   docker compose up -d tensorboard                              # http://localhost:6006
+#   docker compose run --rm viewer uv run python -m tasks.rigid.play --run base
+#   docker compose run --rm dev uv run python -m tasks.rigid.play --run base --video results/rigid/videos/base.mp4
+#
+# Окно viewer идёт через X11 (на Wayland – через XWayland). Один раз за сеанс на хосте:
+#   xhost +si:localuser:$USER
+
+x-common: &common
+  build:
+    context: .
+    args:
+      UID: 1000
+      GID: 1000
+  image: flex-walker:latest
+  working_dir: /workspace
+  volumes:
+    - .:/workspace
+    - /etc/localtime:/etc/localtime:ro   # время хоста: метки папок в logs/ как при запуске на хосте
+  # SELinux (Fedora) иначе не даёт контейнеру читать каталог проекта и сокет X11
+  security_opt:
+    - label=disable
+  # видеокарта для OpenGL (EGL без экрана, GLX в viewer)
+  devices:
+    - /dev/dri:/dev/dri
+
+services:
+  # Расчёты: обучение, оценка, оптимизация, тесты, запись видео без экрана
+  dev:
+    <<: *common
+    environment:
+      MUJOCO_GL: egl          # если EGL не заработает: osmesa (медленнее, но без видеокарты)
+    stdin_open: true
+    tty: true
+    command: bash
+
+  # Интерактивный просмотр модели
+  viewer:
+    <<: *common
+    environment:
+      MUJOCO_GL: glfw
+      DISPLAY: ${DISPLAY:-:0}
+    volumes:
+      - .:/workspace
+      - /etc/localtime:/etc/localtime:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+    ipc: host                 # общая память X11 (MIT-SHM), без неё окно может не отрисоваться
+    command: uv run python -m mujoco.viewer --mjcf=${MJCF:-src/tasks/rigid/scene.xml}
+
+  # Журналы обучения: http://localhost:6006
+  tensorboard:
+    <<: *common
+    ports:
+      - "127.0.0.1:6006:6006"
+    command: uv run tensorboard --logdir logs --host 0.0.0.0 --port 6006

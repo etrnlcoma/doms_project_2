@@ -1,0 +1,38 @@
+[project]
+name = "flex-walker"
+version = "0.1.0"
+description = "Оптимизация гибких голеней плоского двуногого робота (PROJECT_SPEC.md)"
+# Версия Python и MuJoCo закреплены: формат m.flex_bending внутренний (раздел 4.2)
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mujoco==4.2.0",
+    "gymnasium==1.4.0",
+    "stable-baselines3>=2.9.2",
+    "torch>=2.16",               # CPU-сборка, см. [tool.uv.sources]
+    "pymoo>=0.6.2",
+    "numpy>=2.5",
+    "pandas>=3.1",
+    "matplotlib>=3.11",
+    "imageio[ffmpeg]>=2.39",
+    "tensorboard>=2.22",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2"]
+
+# Расчёт на процессоре (раздел 8): torch без CUDA, в несколько раз меньше
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+# Пакет tasks из src/: после uv sync работает `python -m tasks.rigid.train` из любого каталога
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tasks"]

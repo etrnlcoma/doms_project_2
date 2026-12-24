@@ -1,0 +1,17 @@
+<!-- Общее для всех задач: компилятор, значения по умолчанию, материалы.
+     Интегратор у задач разный, он задан в tasks/*/scene.xml. -->
+<mujoco>
+  <compiler angle="degree"/>
+
+  <default>
+    <geom conaffinity="0" friction="0.9"/>
+  </default>
+
+  <!-- Только оформление, на расчёт не влияет -->
+  <asset>
+    <texture name="skybox" type="skybox" builtin="gradient" rgb1="0.4 0.6 0.8" rgb2="0 0 0" width="512" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.15 0.2 0.25" rgb2="0.25 0.3 0.35" width="512" height="512" mark="edge" markrgb="0.8 0.8 0.8"/>
+    <material name="floor" texture="grid" texrepeat="1 1" texuniform="true" reflectance="0.1"/>
+    <material name="body" rgba="0.8 0.6 0.4 1"/>
+  </asset>
+</mujoco>

@@ -1,0 +1,17 @@
+<!-- Задача flex: точка входа для viewer и среды.
+     Пути в include считаются от каталога этого файла. -->
+<mujoco model="walker_flex">
+  <include file="../../../assets/dependencies.xml"/>
+  <include file="../../../assets/world.xml"/>
+  <include file="model.xml"/>
+
+  <!-- implicitfast стержни flex не поддерживает (раздел 4.2) -->
+  <option timestep="0.001" integrator="discrete"/>
+
+  <!-- Начальный вид камеры viewer -->
+  <statistic center="0 0 0.8" extent="2"/>
+  <visual>
+    <global azimuth="90" elevation="-15"/>
+    <headlight ambient="0.3 0.3 0.3" diffuse="0.6 0.6 0.6" specular="0 0 0"/>
+  </visual>
+</mujoco>

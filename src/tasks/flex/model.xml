@@ -1,0 +1,61 @@
+<!-- Робот, вариант flex: EI = 133 Н·м², r = 1, beta = 1 мс, f = 50 мм, L = 0,5 м.
+     Получен из build(Shank(), kind="flex") в приложении А PROJECT_SPEC.md.
+     r ≠ 1 в XML задать нельзя: его вносят в m.flex_bending после компиляции (раздел 4.2).
+     Высота корпуса h0 = 0.2 + 0.45 + L + 0.02 = 1.17 м. -->
+<mujoco>
+  <worldbody>
+    <body name="torso" pos="0 0 1.17">
+      <camera name="track" mode="trackcom" pos="0 -3 0" xyaxes="1 0 0 0 0 1"/>
+      <joint name="rootx" type="slide" axis="1 0 0"/>
+      <joint name="rootz" type="slide" axis="0 0 1" ref="1.17"/>
+      <joint name="rooty" type="hinge" axis="0 1 0"/>
+      <geom type="capsule" size="0.05" fromto="0 0 -0.2 0 0 0.2" density="1000" material="body"/>
+
+      <!-- Правая нога -->
+      <body name="thigh" pos="0 0 -0.2">
+        <joint name="hip" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="-90 45"/>
+        <geom type="capsule" size="0.05" fromto="0 0 0 0 0 -0.45" density="1000" material="body"/>
+        <body name="shank_base" pos="0 0 -0.45">
+          <joint name="knee" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="0 150"/>
+          <!-- Узлы 0 и 1 закреплены и массы не дают, их массу несёт этот шар -->
+          <geom type="sphere" size="0.02" mass="0.8371428571428571" contype="0"/>
+          <flexcomp name="shank" type="direct" dim="1" radius="0.02" mass="2.9299999999999997"
+                    point="0.000000 0 -0.000000  0.027617 0 -0.080892  0.044380 0 -0.164709  0.050000 0 -0.250000
+                           0.044380 0 -0.335291  0.027617 0 -0.419108  0.000000 0 -0.500000"
+                    element="0 1  1 2  2 3  3 4  4 5  5 6">
+            <contact selfcollide="none" contype="1" conaffinity="0" condim="3" friction="1.9" priority="1" solref="0.004 1"/>
+            <edge equality="true" solref="0.002 1" solimp="0.99 0.999 0.001"/>
+            <elasticity young="808602603.8726834" poisson="0" damping="0.001"/>
+            <pin id="0 1"/>
+          </flexcomp>
+        </body>
+      </body>
+
+      <!-- Левая нога -->
+      <body name="thigh_left" pos="0 0 -0.2">
+        <joint name="hip_left" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="-90 45"/>
+        <geom type="capsule" size="0.05" fromto="0 0 0 0 0 -0.45" density="1000" material="body"/>
+        <body name="shank_base_left" pos="0 0 -0.45">
+          <joint name="knee_left" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="0 150"/>
+          <geom type="sphere" size="0.02" mass="0.8371428571428571" contype="0"/>
+          <flexcomp name="shank_left" type="direct" dim="1" radius="0.02" mass="2.9299999999999997"
+                    point="0.000000 0 -0.000000  0.027617 0 -0.080892  0.044380 0 -0.164709  0.050000 0 -0.250000
+                           0.044380 0 -0.335291  0.027617 0 -0.419108  0.000000 0 -0.500000"
+                    element="0 1  1 2  2 3  3 4  4 5  5 6">
+            <contact selfcollide="none" contype="1" conaffinity="0" condim="3" friction="1.9" priority="1" solref="0.004 1"/>
+            <edge equality="true" solref="0.002 1" solimp="0.99 0.999 0.001"/>
+            <elasticity young="808602603.8726834" poisson="0" damping="0.001"/>
+            <pin id="0 1"/>
+          </flexcomp>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor name="hip"       joint="hip"       gear="40.0" ctrlrange="-1 1"/>
+    <motor name="knee"      joint="knee"      gear="40.0" ctrlrange="-1 1"/>
+    <motor name="hip_left"  joint="hip_left"  gear="40.0" ctrlrange="-1 1"/>
+    <motor name="knee_left" joint="knee_left" gear="40.0" ctrlrange="-1 1"/>
+  </actuator>
+</mujoco>

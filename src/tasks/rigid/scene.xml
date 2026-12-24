@@ -1,0 +1,17 @@
+<!-- Задача rigid: точка входа для viewer и среды.
+     Пути в include считаются от каталога этого файла. -->
+<mujoco model="walker_rigid">
+  <include file="../../../assets/dependencies.xml"/>
+  <include file="../../../assets/world.xml"/>
+  <include file="model.xml"/>
+
+  <!-- Раздел 4.3–4.4: для жёстких звеньев implicitfast, шаг 1 мс -->
+  <option timestep="0.001" integrator="implicitfast"/>
+
+  <!-- Начальный вид камеры viewer -->
+  <statistic center="0 0 0.8" extent="2"/>
+  <visual>
+    <global azimuth="90" elevation="-15"/>
+    <headlight ambient="0.3 0.3 0.3" diffuse="0.6 0.6 0.6" specular="0 0 0"/>
+  </visual>
+</mujoco>
