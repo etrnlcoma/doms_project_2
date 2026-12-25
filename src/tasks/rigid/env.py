@@ -22,7 +22,7 @@ PROJECT_ROOT = TASK_DIR.parents[2]
 CONFIG_PATH = TASK_DIR / "config.toml"
 G = 9.81
 SHANK_PARAMS = ("EI", "r", "beta", "f", "L")       # порядок в наблюдении, раздел 5.3
-REWARD_TERMS = ("velocity", "alive", "gait", "lead", "energy", "tilt", "smoothness", "fall")
+REWARD_TERMS = ("velocity", "alive", "gait", "lead", "clearance", "energy", "tilt", "smoothness", "fall")
 
 
 def load_config(path: str | Path = CONFIG_PATH, overrides=()) -> dict:
@@ -54,22 +54,29 @@ def normalize_param(name: str, value: float, bounds: dict) -> float:
 
 
 class RigidWalkerEnv(gym.Env):
+    """Общая часть всех вариантов голени: награда, наблюдение, расписание шагов, падение.
+
+    Наследники (tasks.flex.env) меняют KIND, PARAM_NAMES и методы раздела «модель»:
+    _build, _feet_xpos, _feet_contact, _lowest_point.
+    """
     metadata = {"render_modes": ["rgb_array"], "render_fps": 125}
+    KIND = "rigid"
+    PARAM_NAMES = ("L",)                              # параметры голени, случайные в каждом эпизоде
 
     def __init__(self, cfg: dict | None = None, render_mode: str | None = None,
                  width: int = 640, height: int = 480):
         self.cfg = cfg if cfg is not None else load_config()
         c = self.cfg
-        if c["task"]["kind"] != "rigid":
-            raise ValueError(f"эта среда только для kind = 'rigid', в конфиге {c['task']['kind']!r}")
+        if c["task"]["kind"] != self.KIND:
+            raise ValueError(f"эта среда только для kind = {self.KIND!r}, в конфиге {c['task']['kind']!r}")
         if render_mode not in (None, *self.metadata["render_modes"]):
             raise ValueError(f"render_mode: {render_mode!r}")
         self.render_mode = render_mode
         self._width, self._height = width, height
 
-        self._spec = mujoco.MjSpec.from_file(str(Path(c["_dir"]) / c["task"]["scene"]))
-        vg = self._spec.visual.global_            # внеэкранный буфер не меньше кадра (по умолчанию 640×480)
-        vg.offwidth, vg.offheight = max(vg.offwidth, width), max(vg.offheight, height)
+        # Сцена ищется рядом с конфигом; у сохранённого в logs/ конфига _dir нет – тогда в папке задачи
+        self._scene_path = Path(c.get("_dir", self.task_dir())) / c["task"]["scene"]
+        self._spec = self._prepare_spec(mujoco.MjSpec.from_file(str(self._scene_path)))
         ts = c["sim"]["timestep"]
         if abs(self._spec.option.timestep - ts) > 1e-12:
             raise ValueError(f"timestep: в scene.xml {self._spec.option.timestep}, в конфиге {ts}")
@@ -92,15 +99,34 @@ class RigidWalkerEnv(gym.Env):
 
         self.model: mujoco.MjModel | None = None
         self.data: mujoco.MjData | None = None
-        self._L: float | None = None
+        self._params: dict[str, float] = {}
         self._renderer = None
+
+    @classmethod
+    def task_dir(cls) -> Path:
+        return TASK_DIR
+
+    @property
+    def _L(self) -> float:
+        return self._params["L"]
 
     # ------------------------------------------------------------------ модель
 
-    def _build(self, L: float) -> None:
-        """Пересобрать модель под длину голени L. Если L не изменилась, оставить прежнюю."""
-        if self.model is not None and L == self._L:
+    def _prepare_spec(self, spec: mujoco.MjSpec) -> mujoco.MjSpec:
+        """Общие правки сцены перед компиляцией."""
+        c = self.cfg
+        # Предел момента из конфига, а не из model.xml: ctrl ∈ [-1, 1], момент = gear · ctrl
+        for name in c["model"]["actuators"]:
+            spec.actuator(name).gear = [c["model"]["torque_limit"], 0, 0, 0, 0, 0]
+        vg = spec.visual.global_            # внеэкранный буфер не меньше кадра (по умолчанию 640×480)
+        vg.offwidth, vg.offheight = max(vg.offwidth, self._width), max(vg.offheight, self._height)
+        return spec
+
+    def _build(self, params: dict[str, float]) -> None:
+        """Пересобрать модель под параметры голени. Если они не изменились, оставить прежнюю."""
+        if self.model is not None and params == self._params:
             return
+        L = params["L"]
         mc, s = self.cfg["model"], self._spec
         for shank, foot in zip(mc["shanks"], mc["feet"]):
             g = s.geom(shank)
@@ -111,8 +137,12 @@ class RigidWalkerEnv(gym.Env):
         s.body(mc["torso_body"]).pos = [0, 0, h0]
         s.joint(mc["root_joints"][1]).ref = h0
 
-        m = s.compile()
-        self.model, self.data, self._L, self.h0 = m, mujoco.MjData(m), L, h0
+        self._set_model(s.compile(), params, h0)
+
+    def _set_model(self, m: mujoco.MjModel, params: dict[str, float], h0: float) -> None:
+        """Принять собранную модель: индексы суставов, тел и стоп."""
+        mc = self.cfg["model"]
+        self.model, self.data, self._params, self.h0 = m, mujoco.MjData(m), dict(params), h0
         self.mass = float(m.body_subtreemass[0])
 
         acts = [m.actuator(n).id for n in mc["actuators"]]
@@ -126,12 +156,41 @@ class RigidWalkerEnv(gym.Env):
         self._vx, self._vz, self._vpitch = (int(m.jnt_dofadr[j.id]) for j in (rx, rz, ry))
         self._torso = m.body(mc["torso_body"]).id
         self._pelvis = m.body(mc["pelvis_body"]).id
-        self._feet = np.array([m.geom(n).id for n in mc["feet"]])
         self._floor = m.geom(mc["floor_geom"]).id
+        self._index_feet(m)
 
         if self._renderer is not None:       # рендерер привязан к старой модели
             self._renderer.close()
             self._renderer = None
+
+    def _index_feet(self, m: mujoco.MjModel) -> None:
+        self._feet = np.array([m.geom(n).id for n in self.cfg["model"]["feet"]])
+
+    def _feet_xpos(self) -> np.ndarray:
+        """Центры стоп в мировых координатах, (2, 3): [правая, левая]."""
+        return self.data.geom_xpos[self._feet]
+
+    def _lowest_point(self) -> float:
+        """Нижняя точка ног над полом (для постановки на пол при сбросе)."""
+        return float(self._feet_xpos()[:, 2].min()) - self.cfg["model"]["foot_radius"]
+
+    def _sample_params(self, options: dict) -> dict[str, float]:
+        """Параметры голени эпизода: из options или случайно из [params].
+
+        Равномерно, а для params.bounds.log_scale (r, beta) – равномерно по логарифму,
+        как они нормируются в наблюдении: r = 0,5 и r = 2 одинаково вероятны.
+        """
+        p, rng = self.cfg["params"], self.np_random
+        log_scale = p["bounds"].get("log_scale", ())
+        out = {}
+        for k in self.PARAM_NAMES:
+            if k in options:
+                out[k] = float(options[k])
+            elif k in log_scale:
+                out[k] = float(math.exp(rng.uniform(*np.log(p[k]))))
+            else:
+                out[k] = float(rng.uniform(*p[k]))
+        return out
 
     # ------------------------------------------------------------------ gym API
 
@@ -140,22 +199,25 @@ class RigidWalkerEnv(gym.Env):
         options = options or {}
         rng, p, r = self.np_random, self.cfg["params"], self.cfg["reset"]
 
-        L = float(options["L"]) if "L" in options else float(rng.uniform(*p["L"]))
+        params = self._sample_params(options)
+        L = params["L"]
         self.v_cmd = float(options["v_cmd"]) if "v_cmd" in options else float(rng.uniform(*p["v_cmd"]))
-        self._build(L)
+        self._build(params)
         m, d = self.model, self.data
         mujoco.mj_resetData(m, d)
 
         # Поза «чуть согнут» и шум (раздел 5.6). qpos0 уже содержит h0 по rootz.
-        d.qpos[self._qpos_act[0::2]] = r["hip"]
+        d.qpos[self._qpos_act[0::2]] = self._reset_hip(L)
         d.qpos[self._qpos_act[1::2]] = r["knee"]
         noisy = np.r_[self._qpitch, self._qpos_act]
         d.qpos[noisy] += rng.uniform(-r["qpos_noise"], r["qpos_noise"], noisy.size)
-        d.qvel[:] = rng.uniform(-r["qvel_noise"], r["qvel_noise"], m.nv)
-        if r["place_on_ground"]:              # нижняя стопа касается пола
-            mujoco.mj_kinematics(m, d)
-            lowest = d.geom_xpos[self._feet, 2].min() - self.cfg["model"]["foot_radius"]
-            d.qpos[self._qz] -= lowest
+        # Шум скоростей – корпусу и суставам с приводами. У rigid это все 7 степеней свободы,
+        # у flex узлы голени стартуют неподвижными.
+        dofs = np.r_[self._vx, self._vz, self._vpitch, self._dof_act]
+        d.qvel[np.sort(dofs)] = rng.uniform(-r["qvel_noise"], r["qvel_noise"], dofs.size)
+        if r["place_on_ground"]:              # нижняя точка ног касается пола
+            mujoco.mj_fwdPosition(m, d)
+            d.qpos[self._qz] -= self._lowest_point()
         mujoco.mj_forward(m, d)
 
         self._prev_action = np.zeros(self.action_space.shape, np.float64)
@@ -164,10 +226,11 @@ class RigidWalkerEnv(gym.Env):
         self._energy = 0.0
         self._terms_sum = dict.fromkeys(REWARD_TERMS, 0.0)
         self._phase0 = float(rng.uniform(0.0, 1.0)) if self.gait else 0.0
+        self.period = self.gait_period(self.v_cmd) if self.gait else 0.0
 
         obs = self._obs()
         assert obs.shape == self.observation_space.shape, obs.shape
-        return obs, {"L": L, "v_cmd": self.v_cmd, "h0": self.h0, "mass": self.mass}
+        return obs, {**self._params, "v_cmd": self.v_cmd, "h0": self.h0, "mass": self.mass}
 
     def step(self, action):
         m, d, c = self.model, self.data, self.cfg
@@ -203,7 +266,9 @@ class RigidWalkerEnv(gym.Env):
             # доля ног, чьё касание пола совпадает с расписанием
             "gait": w["gait"] * float(np.mean(contact == self.expected_contact())) if self.gait else 0.0,
             # переносная нога выходит вперёд опорной (ведущая нога чередуется)
-            "lead": w.get("lead", 0.0) * self.lead_score() if self.gait else 0.0,
+            "lead": w["lead"] * self.lead_score() if self.gait and w.get("lead") else 0.0,
+            # переносная стопа поднимается над полом (без этого ноги оставались прямыми)
+            "clearance": w["clearance"] * self.clearance_score() if self.gait and w.get("clearance") else 0.0,
             "energy": self.energy_weight * p_plus / (self.mass * G * self.v_cmd),
             "tilt": w["tilt"] * pitch ** 2,
             "smoothness": w["smoothness"] * float(np.sum((a - self._prev_action) ** 2)),
@@ -230,19 +295,39 @@ class RigidWalkerEnv(gym.Env):
         duration = self._steps * self.dt
         distance = x - self._x0
         cot = self._energy / (self.mass * G * distance) if distance > 0 else float("nan")
-        out = {"L": self._L, "v_cmd": self.v_cmd, "duration": duration, "distance": distance,
+        out = {**self._params, "v_cmd": self.v_cmd, "duration": duration, "distance": distance,
                "v": distance / duration, "energy": self._energy, "cot": cot,
                "fell": float(fell), "diverged": float(diverged), "energy_weight": self.energy_weight}
         out.update({f"reward_{k}": s / self._steps for k, s in self._terms_sum.items()})
         return out
 
+    def _reset_hip(self, L: float) -> float:
+        """Угол бедра в начальной позе. "auto" – стопа точно под тазом при заданном колене и этой L."""
+        hip, knee = self.cfg["reset"]["hip"], self.cfg["reset"]["knee"]
+        if hip != "auto":
+            return float(hip)
+        thigh = self.cfg["model"]["thigh_length"]
+        return math.atan2(-L * math.sin(knee), thigh + L * math.cos(knee))
+
     # ------------------------------------------------------------------ расписание шагов
 
+    def gait_period(self, v_cmd: float) -> float:
+        """Длительность цикла походки (шаг правой + шаг левой) при команде v_cmd, с.
+
+        period · (speed_ref / v_cmd)^speed_exponent: чем быстрее, тем чаще шаги и тем они длиннее
+        (длина шага ℓ = v_cmd · период / 2 ∝ v_cmd^(1 − speed_exponent)).
+        Без speed_ref период постоянный – так обучены старые запуски.
+        """
+        g = self.gait
+        if "speed_ref" not in g:
+            return g["period"]
+        return g["period"] * (g["speed_ref"] / v_cmd) ** g.get("speed_exponent", 0.5)
+
     def phase(self) -> float:
-        """Фаза цикла походки в [0, 1). Цикл = шаг правой + шаг левой, длится gait.period с."""
+        """Фаза цикла походки в [0, 1). Цикл длится self.period с, см. gait_period."""
         if not self.gait:
             return 0.0
-        return (self._phase0 + self._steps * self.dt / self.gait["period"]) % 1.0
+        return (self._phase0 + self._steps * self.dt / self.period) % 1.0
 
     def expected_contact(self) -> np.ndarray:
         """Какая стопа должна стоять на полу: правая в первой половине цикла, левая во второй.
@@ -250,19 +335,33 @@ class RigidWalkerEnv(gym.Env):
         right = self.phase() < 0.5
         return np.array([right, not right], dtype=float)
 
+    def _half_step(self) -> tuple[int, int, float]:
+        """Индексы опорной и переносной стопы в model.feet (0 правая, 1 левая) и доля пройденного полушага."""
+        phase = self.phase()
+        stance = 0 if phase < 0.5 else 1
+        return stance, 1 - stance, (2.0 * phase) % 1.0
+
+    def clearance_score(self) -> float:
+        """Высота переносной стопы над полом по расписанию, от 0 до 1.
+
+        Цель H · sin(π · ψ): 0 при отрыве и постановке, H в середине переноса.
+        Оценка 1 − |h − цель| / H, не ниже 0. Прямой ногой цель не достать – нужно сгибать колено.
+        """
+        _, swing, psi = self._half_step()
+        H = self.gait["swing_height"]
+        h = self._feet_xpos()[swing, 2] - self.cfg["model"]["foot_radius"]
+        return 1.0 - min(1.0, abs(h - H * math.sin(math.pi * psi)) / H)
+
     def lead_score(self) -> float:
         """Насколько переносная нога идёт по расписанию относительно опорной, от 0 до 1.
 
         dx = x переносной стопы − x опорной. За полушаг dx должно пройти от −ℓ до +ℓ линейно:
-        нога начинает сзади и ставится впереди. ℓ = v_cmd · period / 2 – длина шага,
+        нога начинает сзади и ставится впереди. ℓ = v_cmd · период / 2 – длина шага,
         которую задают скорость и расписание. Оценка 1 − |dx − цель| / ℓ, не ниже 0.
         """
-        phase = self.phase()
-        stance = 0 if phase < 0.5 else 1             # индекс в model.feet: 0 правая, 1 левая
-        swing = 1 - stance
-        psi = (2.0 * phase) % 1.0                    # доля пройденного полушага
-        ell = self.v_cmd * self.gait["period"] / 2.0
-        x = self.data.geom_xpos[self._feet, 0]
+        stance, swing, psi = self._half_step()
+        ell = self.v_cmd * self.period / 2.0
+        x = self._feet_xpos()[:, 0]
         target = ell * (2.0 * psi - 1.0)
         return 1.0 - min(1.0, abs((x[swing] - x[stance]) - target) / ell)
 
@@ -283,9 +382,10 @@ class RigidWalkerEnv(gym.Env):
         d = self.data
         bounds = self.cfg["params"]["bounds"]
         pelvis = d.xpos[self._pelvis, [0, 2]]
-        feet_rel = (d.geom_xpos[self._feet][:, [0, 2]] - pelvis).ravel()
+        feet_rel = (self._feet_xpos()[:, [0, 2]] - pelvis).ravel()
         # У rigid EI, r, beta, f нет: нули (раздел 5.3)
-        shank = [normalize_param("L", self._L, bounds) if k == "L" else 0.0 for k in SHANK_PARAMS]
+        shank = [normalize_param(k, self._params[k], bounds) if k in self._params else 0.0
+                 for k in SHANK_PARAMS]
         return np.concatenate([
             [d.xpos[self._torso, 2], d.qpos[self._qpitch]],
             [d.qvel[self._vx], d.qvel[self._vz], d.qvel[self._vpitch]],

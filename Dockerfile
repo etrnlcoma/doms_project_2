@@ -9,6 +9,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /uvx /usr/local/bin/
 # Пользователь с UID/GID хоста, чтобы файлы в logs/ и results/ не принадлежали root
 ARG UID=1000
 ARG GID=1000
+# Сборка torch: cpu (образ flex-walker:latest) или gpu (CUDA 13.2, образ flex-walker:gpu)
+ARG TORCH=cpu
 
 # Окружение uv лежит вне /workspace, чтобы его не перекрыл смонтированный каталог
 # и не путался с .venv хоста. UV_NO_SYNC: в контейнере `uv run` не трогает окружение,
@@ -35,7 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /workspace
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --frozen --no-install-project --no-cache
+RUN uv sync --frozen --no-install-project --no-cache --no-default-groups --group dev --group ${TORCH}
 
 RUN groupadd --gid ${GID} dev \
     && useradd --uid ${UID} --gid ${GID} --create-home --shell /bin/bash dev

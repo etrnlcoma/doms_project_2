@@ -10,13 +10,16 @@
       <joint name="rootz" type="slide" axis="0 0 1" ref="1.17"/>
       <joint name="rooty" type="hinge" axis="0 1 0"/>
       <geom type="capsule" size="0.05" fromto="0 0 -0.2 0 0 0.2" density="1000" material="body"/>
+      <!-- Поперечина таза между тазобедренными суставами: только для вида, без массы и контактов -->
+      <geom name="pelvis" type="capsule" size="0.03" fromto="0 -0.07 -0.2 0 0.07 -0.2" mass="0"
+            contype="0" conaffinity="0" material="body"/>
 
       <!-- Правая нога -->
-      <body name="thigh" pos="0 0 -0.2">
+      <body name="thigh" pos="0 -0.07 -0.2">          <!-- правая нога, −y -->
         <joint name="hip" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="-90 45"/>
         <geom type="capsule" size="0.05" fromto="0 0 0 0 0 -0.45" density="1000" material="body"/>
         <body name="shank_base" pos="0 0 -0.45">
-          <joint name="knee" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="0 150"/>
+          <joint name="knee" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="0 150" solreflimit="0.002 1"/>
           <!-- Узлы 0 и 1 закреплены и массы не дают, их массу несёт этот шар -->
           <geom type="sphere" size="0.02" mass="0.8371428571428571" contype="0"/>
           <flexcomp name="shank" type="direct" dim="1" radius="0.02" mass="2.9299999999999997"
@@ -32,11 +35,11 @@
       </body>
 
       <!-- Левая нога -->
-      <body name="thigh_left" pos="0 0 -0.2">
+      <body name="thigh_left" pos="0 0.07 -0.2">      <!-- левая нога, +y -->
         <joint name="hip_left" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="-90 45"/>
         <geom type="capsule" size="0.05" fromto="0 0 0 0 0 -0.45" density="1000" material="body"/>
         <body name="shank_base_left" pos="0 0 -0.45">
-          <joint name="knee_left" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="0 150"/>
+          <joint name="knee_left" type="hinge" axis="0 -1 0" armature="0.01" damping="0.1" range="0 150" solreflimit="0.002 1"/>
           <geom type="sphere" size="0.02" mass="0.8371428571428571" contype="0"/>
           <flexcomp name="shank_left" type="direct" dim="1" radius="0.02" mass="2.9299999999999997"
                     point="0.000000 0 -0.000000  0.027617 0 -0.080892  0.044380 0 -0.164709  0.050000 0 -0.250000

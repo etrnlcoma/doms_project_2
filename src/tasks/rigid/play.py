@@ -12,6 +12,7 @@
 --step    взять чекпоинт после N шагов вместо итоговой модели
 --L       длина голени на весь показ; по умолчанию одна случайная из params.L
 --v-cmd   заданная скорость; по умолчанию случайная в каждом эпизоде
+У flex (tasks.flex.play) ещё --EI, --r, --beta, --f – так же: на весь показ, по умолчанию случайные.
 """
 from __future__ import annotations
 
@@ -26,8 +27,6 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from tasks.rigid.env import PROJECT_ROOT, RigidWalkerEnv
-
-TASK = "rigid"
 
 
 def find_run(run: str | None, logs_root: Path) -> Path:
@@ -73,9 +72,13 @@ class Policy:
         return action
 
 
+PARAM_FMT = {"EI": "EI={:.0f}", "r": "r={:.2f}", "beta": "β={:.4f}", "f": "f={:+.3f}", "L": "L={:.3f}"}
+
+
 def print_summary(ep: int, s: dict) -> None:
     status = "упал" if s["fell"] else "без падения"
-    print(f"эпизод {ep}: L={s['L']:.3f} v_cmd={s['v_cmd']:.2f} | {s['duration']:.2f} с, {status} | "
+    shank = " ".join(fmt.format(s[k]) for k, fmt in PARAM_FMT.items() if k in s)
+    print(f"эпизод {ep}: {shank} v_cmd={s['v_cmd']:.2f} | {s['duration']:.2f} с, {status} | "
           f"путь {s['distance']:.2f} м, v={s['v']:.2f} м/с, E={s['energy']:.1f} Дж, CoT={s['cot']:.3f}")
 
 
@@ -86,7 +89,7 @@ def play_viewer(env: RigidWalkerEnv, policy: Policy, options: dict, episodes: in
     try:
         while episodes is None or ep < episodes:
             obs, _ = env.reset(seed=seed + ep, options=options)
-            if env.model is not model_in_viewer:          # новая модель после смены L
+            if env.model is not model_in_viewer:          # новая модель после смены параметров голени
                 if viewer is not None:
                     viewer.close()
                 viewer = mujoco.viewer.launch_passive(env.model, env.data)
@@ -134,11 +137,17 @@ def play_video(env: RigidWalkerEnv, policy: Policy, options: dict, episodes: int
     print(f"видео: {path} ({fps:.1f} кадров/с)")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", help="путь, имя папки в logs/rigid или приписка --name")
+def main(env_cls: type[RigidWalkerEnv] = RigidWalkerEnv, task: str = "rigid", doc: str = __doc__) -> None:
+    """Общее для всех задач: tasks.flex.play вызывает с FlexWalkerEnv и task = "flex"."""
+    ap = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", help=f"путь, имя папки в logs/{task} или приписка --name")
     ap.add_argument("--step", type=int, help="номер чекпоинта (шаги)")
     ap.add_argument("--L", type=float, help="длина голени, м")
+    if "EI" in env_cls.PARAM_NAMES:
+        ap.add_argument("--EI", type=float, help="жёсткость на изгиб, Н·м²")
+        ap.add_argument("--r", type=float, help="жёсткость нижнего узла / верхнего")
+        ap.add_argument("--beta", type=float, help="демпфирование, с")
+        ap.add_argument("--f", type=float, help="стрела изгиба, м, плюс = вперёд")
     ap.add_argument("--v-cmd", type=float, help="заданная скорость, м/с")
     ap.add_argument("--episodes", type=int, help="сколько эпизодов; в окне по умолчанию без конца")
     ap.add_argument("--seed", type=int, default=0)
@@ -148,17 +157,20 @@ def main() -> None:
     ap.add_argument("--height", type=int, default=540)
     args = ap.parse_args()
 
-    run_dir = find_run(args.run, PROJECT_ROOT / "logs" / TASK)
+    run_dir = find_run(args.run, PROJECT_ROOT / "logs" / task)
     cfg = json.loads((run_dir / "config.json").read_text())    # конфиг именно этого обучения
+    cfg.pop("_dir", None)          # старые запуски хранили путь той машины, где шло обучение
     model_path, norm_path = policy_files(run_dir, args.step)
     print(f"политика: {model_path}")
 
-    env = RigidWalkerEnv(cfg, render_mode="rgb_array" if args.video else None,
+    env = env_cls(cfg, render_mode="rgb_array" if args.video else None,
                          width=args.width, height=args.height)
     policy = Policy(env, model_path, norm_path, deterministic=not args.stochastic)
 
     rng = np.random.default_rng(args.seed)
-    options = {"L": args.L if args.L is not None else float(rng.uniform(*cfg["params"]["L"]))}
+    # Параметры голени одни на весь показ, иначе модель (и окно) менялась бы каждый эпизод
+    options = {k: getattr(args, k) if getattr(args, k) is not None else float(rng.uniform(*cfg["params"][k]))
+               for k in env_cls.PARAM_NAMES}
     if args.v_cmd is not None:
         options["v_cmd"] = args.v_cmd
 

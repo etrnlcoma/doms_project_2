@@ -7,8 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "mujoco==4.2.0",
     "gymnasium==1.4.0",
-    "stable-baselines3>=2.9.2",
-    "torch>=2.16",               # CPU-сборка, см. [tool.uv.sources]
+    "stable-baselines3>=2.9.2",   # тянет torch: сборку выбирает группа cpu или gpu ниже
     "pymoo>=0.6.2",
     "numpy>=2.5",
     "pandas>=3.1",
@@ -17,17 +16,33 @@ dependencies = [
     "tensorboard>=2.22",
 ]
 
+# Сборка torch – группа зависимостей, ровно одна из cpu и gpu:
+#   uv sync                                     cpu (по умолчанию), torch без CUDA, в разы меньше
+#   uv sync --no-group cpu --group gpu          CUDA 13.2, нужен драйвер NVIDIA с CUDA ≥ 13.2
 [dependency-groups]
 dev = ["pytest>=9.2"]
+cpu = ["torch>=2.16"]
+gpu = ["torch>=2.16"]
 
-# Расчёт на процессоре (раздел 8): torch без CUDA, в несколько раз меньше
+[tool.uv]
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
+
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
 [tool.uv.sources]
-torch = [{ index = "pytorch-cpu" }]
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu132", group = "gpu" },
+]
 
 # Пакет tasks из src/: после uv sync работает `python -m tasks.rigid.train` из любого каталога
 [build-system]

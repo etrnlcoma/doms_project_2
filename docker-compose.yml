@@ -12,6 +12,11 @@
 #   docker compose run --rm viewer uv run python -m tasks.rigid.play --run base
 #   docker compose run --rm dev uv run python -m tasks.rigid.play --run base --video results/rigid/videos/base.mp4
 #
+# Обучение на видеокарте NVIDIA (образ flex-walker:gpu с torch под CUDA 13.2, ≈ 3 ГБ сверх обычного;
+# нужен NVIDIA Container Toolkit с CDI на хосте):
+#   docker compose build gpu
+#   docker compose run --rm gpu uv run python -m tasks.rigid.train --device cuda --name base_gpu
+#
 # Окно viewer идёт через X11 (на Wayland – через XWayland). Один раз за сеанс на хосте:
 #   xhost +si:localuser:$USER
 
@@ -21,6 +26,7 @@ x-common: &common
     args:
       UID: 1000
       GID: 1000
+      TORCH: cpu
   image: flex-walker:latest
   working_dir: /workspace
   volumes:
@@ -62,3 +68,24 @@ services:
     ports:
       - "127.0.0.1:6006:6006"
     command: uv run tensorboard --logdir logs --host 0.0.0.0 --port 6006
+
+  # Как dev, но с видеокартой NVIDIA и torch под CUDA. Профиль gpu: docker compose build/up
+  # без имени сервиса его не трогают, `docker compose run/build gpu` включает его сам.
+  gpu:
+    <<: *common
+    profiles: ["gpu"]
+    build:
+      context: .
+      args:
+        UID: 1000
+        GID: 1000
+        TORCH: gpu
+    image: flex-walker:gpu
+    devices:
+      - /dev/dri:/dev/dri
+      - nvidia.com/gpu=all    # CDI-устройство NVIDIA Container Toolkit
+    environment:
+      MUJOCO_GL: egl
+    stdin_open: true
+    tty: true
+    command: bash
