@@ -13,9 +13,14 @@
 #   docker compose run --rm dev uv run python -m tasks.rigid.play --run base --video results/rigid/videos/base.mp4
 #
 # Обучение на видеокарте NVIDIA (образ flex-walker:gpu с torch под CUDA 13.2, ≈ 3 ГБ сверх обычного;
-# нужен NVIDIA Container Toolkit с CDI на хосте):
+# нужен NVIDIA Container Toolkit на хосте):
 #   docker compose build gpu
 #   docker compose run --rm gpu uv run python -m tasks.rigid.train --device cuda --name base_gpu
+# Драйвер старше 580 (nvidia-smi: CUDA Version < 13.2, например 570 / 12.8) – сервис gpu-cu126,
+# torch 2.14.1 под CUDA 12.6, работает с любым драйвером ≥ 525:
+#   docker compose build gpu-cu126
+#   docker compose run --rm gpu-cu126 uv run python -m tasks.flex.train --device cuda --name universal
+# Видеокарта передаётся как в docker run --gpus all. Проверка:  docker run --rm --gpus all ubuntu nvidia-smi
 #
 # Окно viewer идёт через X11 (на Wayland – через XWayland). Один раз за сеанс на хосте:
 #   xhost +si:localuser:$USER
@@ -83,7 +88,39 @@ services:
     image: flex-walker:gpu
     devices:
       - /dev/dri:/dev/dri
-      - nvidia.com/gpu=all    # CDI-устройство NVIDIA Container Toolkit
+    deploy:                   # то же, что docker run --gpus all (NVIDIA Container Toolkit, без CDI)
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      MUJOCO_GL: egl
+    stdin_open: true
+    tty: true
+    command: bash
+
+  # То же, что gpu, но torch под CUDA 12.6 – для драйверов NVIDIA старше 580
+  gpu-cu126:
+    <<: *common
+    profiles: ["gpu"]
+    build:
+      context: .
+      args:
+        UID: 1000
+        GID: 1000
+        TORCH: gpu-cu126
+    image: flex-walker:gpu-cu126
+    devices:
+      - /dev/dri:/dev/dri
+    deploy:                   # то же, что docker run --gpus all (NVIDIA Container Toolkit, без CDI)
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     environment:
       MUJOCO_GL: egl
     stdin_open: true

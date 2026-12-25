@@ -16,17 +16,20 @@ dependencies = [
     "tensorboard>=2.22",
 ]
 
-# Сборка torch – группа зависимостей, ровно одна из cpu и gpu:
-#   uv sync                                     cpu (по умолчанию), torch без CUDA, в разы меньше
-#   uv sync --no-group cpu --group gpu          CUDA 13.2, нужен драйвер NVIDIA с CUDA ≥ 13.2
+# Сборка torch – группа зависимостей, ровно одна из cpu, gpu и gpu-cu126:
+#   uv sync                                       cpu (по умолчанию), torch без CUDA, в разы меньше
+#   uv sync --no-group cpu --group gpu            CUDA 13.2, нужен драйвер NVIDIA ≥ 580
+#   uv sync --no-group cpu --group gpu-cu126      CUDA 12.6 для старых драйверов (≥ 525, например 570).
+#       torch 2.14.1 – последний под CUDA 12.x на download.pytorch.org; 2.16 есть только под 13.2
 [dependency-groups]
 dev = ["pytest>=9.2"]
 cpu = ["torch>=2.16"]
 gpu = ["torch>=2.16"]
+gpu-cu126 = ["torch==2.14.1"]
 
 [tool.uv]
 default-groups = ["dev", "cpu"]
-conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
+conflicts = [[{ group = "cpu" }, { group = "gpu" }, { group = "gpu-cu126" }]]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
@@ -38,10 +41,16 @@ name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
 [tool.uv.sources]
 torch = [
     { index = "pytorch-cpu", group = "cpu" },
     { index = "pytorch-cu132", group = "gpu" },
+    { index = "pytorch-cu126", group = "gpu-cu126" },
 ]
 
 # Пакет tasks из src/: после uv sync работает `python -m tasks.rigid.train` из любого каталога
