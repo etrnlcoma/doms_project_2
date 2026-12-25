@@ -259,6 +259,12 @@ class RigidWalkerEnv(gym.Env):
         w = c["reward"]["weights"]
         p_plus = energy_step / self.dt        # средняя положительная мощность за шаг управления
         contact = self._feet_contact()
+        # lead и clearance – только пока опорная по расписанию стопа стоит на полу.
+        # Без этого политика скакала на одной ноге и махала другой: x стоп и высота
+        # переносной стопы засчитывались и в воздухе (flex universal 2026-12-25_08-24-02).
+        # Без gait.require_stance – как раньше.
+        stance_ok = (float(contact[self._half_step()[0]])
+                     if self.gait and self.gait.get("require_stance") else 1.0)
         terms = {
             # вогнутая по vx: раскачивание на месте не выгоднее ровного хода (см. config.toml)
             "velocity": w["velocity"] * (1.0 - abs(vx - self.v_cmd) / self.v_cmd),
@@ -266,9 +272,9 @@ class RigidWalkerEnv(gym.Env):
             # доля ног, чьё касание пола совпадает с расписанием
             "gait": w["gait"] * float(np.mean(contact == self.expected_contact())) if self.gait else 0.0,
             # переносная нога выходит вперёд опорной (ведущая нога чередуется)
-            "lead": w["lead"] * self.lead_score() if self.gait and w.get("lead") else 0.0,
+            "lead": w["lead"] * stance_ok * self.lead_score() if self.gait and w.get("lead") else 0.0,
             # переносная стопа поднимается над полом (без этого ноги оставались прямыми)
-            "clearance": w["clearance"] * self.clearance_score() if self.gait and w.get("clearance") else 0.0,
+            "clearance": w["clearance"] * stance_ok * self.clearance_score() if self.gait and w.get("clearance") else 0.0,
             "energy": self.energy_weight * p_plus / (self.mass * G * self.v_cmd),
             "tilt": w["tilt"] * pitch ** 2,
             "smoothness": w["smoothness"] * float(np.sum((a - self._prev_action) ** 2)),
