@@ -26,7 +26,7 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-from tasks.rigid.env import PROJECT_ROOT, RigidWalkerEnv
+from tasks.rigid.env import PROJECT_ROOT, RigidWalkerEnv, sample_param
 
 
 def find_run(run: str | None, logs_root: Path) -> Path:
@@ -148,6 +148,7 @@ def main(env_cls: type[RigidWalkerEnv] = RigidWalkerEnv, task: str = "rigid", do
         ap.add_argument("--r", type=float, help="жёсткость нижнего узла / верхнего")
         ap.add_argument("--beta", type=float, help="демпфирование, с")
         ap.add_argument("--f", type=float, help="стрела изгиба, м, плюс = вперёд")
+        ap.add_argument("--rigid", action="store_true", help="робот с жёсткими голенями (model.rigid_shank)")
     ap.add_argument("--v-cmd", type=float, help="заданная скорость, м/с")
     ap.add_argument("--episodes", type=int, help="сколько эпизодов; в окне по умолчанию без конца")
     ap.add_argument("--seed", type=int, default=0)
@@ -169,8 +170,14 @@ def main(env_cls: type[RigidWalkerEnv] = RigidWalkerEnv, task: str = "rigid", do
 
     rng = np.random.default_rng(args.seed)
     # Параметры голени одни на весь показ, иначе модель (и окно) менялась бы каждый эпизод
-    options = {k: getattr(args, k) if getattr(args, k) is not None else float(rng.uniform(*cfg["params"][k]))
+    options = {k: getattr(args, k) if getattr(args, k) is not None else sample_param(k, cfg["params"], rng)
                for k in env_cls.PARAM_NAMES}
+    if getattr(args, "rigid", False):
+        if any(getattr(args, k) is not None for k in ("EI", "r", "beta", "f")):
+            raise SystemExit("--rigid задаёт EI, r, beta, f сам, вместе с ними не указывать")
+        if "rigid_shank" not in cfg["model"]:
+            raise SystemExit("этот запуск обучен без жёстких голеней (нет model.rigid_shank)")
+        options = {"rigid": True, "L": options["L"]}
     if args.v_cmd is not None:
         options["v_cmd"] = args.v_cmd
 

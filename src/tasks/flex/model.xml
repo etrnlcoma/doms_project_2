@@ -26,7 +26,7 @@
                     point="0.000000 0 -0.000000  0.027617 0 -0.080892  0.044380 0 -0.164709  0.050000 0 -0.250000
                            0.044380 0 -0.335291  0.027617 0 -0.419108  0.000000 0 -0.500000"
                     element="0 1  1 2  2 3  3 4  4 5  5 6">
-            <contact selfcollide="none" contype="1" conaffinity="0" condim="3" friction="1.9" priority="1" solref="0.004 1"/>
+            <contact selfcollide="none" contype="1" conaffinity="0" condim="3" friction="1.9" priority="1" solref="0.004 1" solimp="0.99 0.999 0.001"/>
             <edge equality="true" solref="0.002 1" solimp="0.99 0.999 0.001"/>
             <elasticity young="808602603.8726834" poisson="0" damping="0.001"/>
             <pin id="0 1"/>
@@ -45,7 +45,7 @@
                     point="0.000000 0 -0.000000  0.027617 0 -0.080892  0.044380 0 -0.164709  0.050000 0 -0.250000
                            0.044380 0 -0.335291  0.027617 0 -0.419108  0.000000 0 -0.500000"
                     element="0 1  1 2  2 3  3 4  4 5  5 6">
-            <contact selfcollide="none" contype="1" conaffinity="0" condim="3" friction="1.9" priority="1" solref="0.004 1"/>
+            <contact selfcollide="none" contype="1" conaffinity="0" condim="3" friction="1.9" priority="1" solref="0.004 1" solimp="0.99 0.999 0.001"/>
             <edge equality="true" solref="0.002 1" solimp="0.99 0.999 0.001"/>
             <elasticity young="808602603.8726834" poisson="0" damping="0.001"/>
             <pin id="0 1"/>

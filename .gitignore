@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Обучение: промежуточные чекпоинты, около 4 МБ каждый, до 20 на запуск.
+# Итог запуска (model.zip, vecnormalize.pkl, config.json, tb/) в git остаётся.
+logs/**/checkpoints/
+
+# Видео и журналы MuJoCo
+*.mp4
+MUJOCO_LOG.TXT
+
+# Редакторы, система, секреты
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+.env

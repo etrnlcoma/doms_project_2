@@ -87,10 +87,16 @@ class EpisodeStats(BaseCallback):
             if summary is None:
                 continue
             for k, v in summary.items():
-                if k in (*SHANK_PARAMS, "v_cmd", "energy_weight") or not math.isfinite(v):
+                if k in (*SHANK_PARAMS, "v_cmd", "energy_weight", "rigid") or not math.isfinite(v):
                     continue
                 self.logger.record_mean(f"episode/{k}", v)
-            self.logger.record_mean("episode/v_error", summary["v"] - summary["v_cmd"])
+            v_error = summary["v"] - summary["v_cmd"]
+            self.logger.record_mean("episode/v_error", v_error)
+            if "rigid" in summary:            # flex: жёсткие и гибкие голени отдельно
+                group = "episode_rigid" if summary["rigid"] else "episode_flex"
+                for k, v in {**{k: summary[k] for k in ("fell", "v", "cot")}, "v_error": v_error}.items():
+                    if math.isfinite(v):
+                        self.logger.record_mean(f"{group}/{k}", v)
         return True
 
 
@@ -117,6 +123,8 @@ def check_params(params: dict) -> None:
         b_lo, b_hi = params["bounds"][name]
         if not b_lo <= lo <= hi <= b_hi:
             raise SystemExit(f"params.{name} = [{lo}, {hi}] вне params.bounds.{name} = [{b_lo}, {b_hi}]")
+    if not 0.0 <= params.get("rigid_fraction", 0.0) <= 1.0:
+        raise SystemExit(f"params.rigid_fraction = {params['rigid_fraction']} вне [0, 1]")
 
 
 def main(env_cls: type[RigidWalkerEnv] = RigidWalkerEnv, config_path=CONFIG_PATH, doc: str = __doc__) -> None:

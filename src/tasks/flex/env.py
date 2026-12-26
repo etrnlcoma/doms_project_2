@@ -11,6 +11,10 @@ PROJECT_SPEC.md, разделы 4.1, 4.2 и 7 (шаг 2). Всё, кроме м�
     env = FlexWalkerEnv()
     obs, info = env.reset(seed=0)                                    # всё случайно
     obs, info = env.reset(options={"EI": 133, "r": 1, "beta": 1e-3, "f": 0.05, "L": 0.5, "v_cmd": 1})
+    obs, info = env.reset(options={"rigid": True, "L": 0.5, "v_cmd": 1})   # робот с жёсткими голенями
+
+Жёсткий робот – та же модель с голенью model.rigid_shank (прямая, EI = 10000). При обучении
+такая голень выпадает в доле params.rigid_fraction эпизодов (раздел 4.4).
 """
 from __future__ import annotations
 
@@ -82,6 +86,26 @@ class FlexWalkerEnv(RigidWalkerEnv):
     def task_dir(cls) -> Path:
         return TASK_DIR
 
+    # ------------------------------------------------------------------ параметры голени
+
+    def _sample_params(self, options: dict) -> dict[str, float]:
+        """Жёсткая голень: options["rigid"] или случайно с вероятностью params.rigid_fraction.
+
+        Если в options задан любой из EI, r, beta, f, голень гибкая. L у жёсткой голени случайна.
+        """
+        fraction = self.cfg["params"].get("rigid_fraction", 0.0)
+        if "rigid" in options:
+            rigid = bool(options["rigid"])
+        elif fraction <= 0.0 or any(k in options for k in ("EI", "r", "beta", "f")):
+            rigid = False
+        else:
+            rigid = bool(self.np_random.random() < fraction)
+        self._is_rigid = rigid
+        return super()._sample_params({**self.cfg["model"]["rigid_shank"], **options} if rigid else options)
+
+    def _summary(self, x: float, fell: bool, diverged: bool) -> dict:
+        return {**super()._summary(x, fell, diverged), "rigid": float(self._is_rigid)}
+
     # ------------------------------------------------------------------ модель
 
     def _build(self, params: dict[str, float]) -> None:
@@ -104,6 +128,8 @@ class FlexWalkerEnv(RigidWalkerEnv):
             fc = body.find(f"flexcomp[@name='{flex_name}']")
             fc.set("point", point_str)
             fc.set("mass", repr(m_total))
+            # Жёсткость контакта с полом. Без ключа – умолчание MuJoCo, как у запусков до 2026-12-26
+            fc.find("contact").set("solimp", mc.get("contact_solimp", "0.9 0.95 0.001"))
             el = fc.find("elasticity")
             el.set("young", repr(young))
             el.set("damping", repr(beta))

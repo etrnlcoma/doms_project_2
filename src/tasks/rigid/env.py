@@ -46,11 +46,24 @@ def load_config(path: str | Path = CONFIG_PATH, overrides=()) -> dict:
 
 
 def normalize_param(name: str, value: float, bounds: dict) -> float:
-    """Параметр в [-1, 1] по полному диапазону из [params.bounds]."""
+    """Параметр в [-1, 1] по полному диапазону из [params.bounds].
+
+    log_scale – по логарифму. inverse_scale (важнее log_scale) – по обратной величине: EI подаётся как податливость
+    1/EI, тогда жёсткая голень (EI = 10000) – край −1 рядом с гибкими, а не число далеко за ними.
+    """
     lo, hi = bounds[name]
-    if name in bounds.get("log_scale", ()):
+    if name in bounds.get("inverse_scale", ()):
+        value, lo, hi = 1.0 / value, 1.0 / hi, 1.0 / lo
+    elif name in bounds.get("log_scale", ()):
         value, lo, hi = math.log(value), math.log(lo), math.log(hi)
     return 2.0 * (value - lo) / (hi - lo) - 1.0
+
+
+def sample_param(name: str, params: dict, rng: np.random.Generator) -> float:
+    """Случайное значение из params[name]: равномерно, для bounds.log_scale – равномерно по логарифму."""
+    if name in params["bounds"].get("log_scale", ()):
+        return float(math.exp(rng.uniform(*np.log(params[name]))))
+    return float(rng.uniform(*params[name]))
 
 
 class RigidWalkerEnv(gym.Env):
@@ -177,20 +190,10 @@ class RigidWalkerEnv(gym.Env):
     def _sample_params(self, options: dict) -> dict[str, float]:
         """Параметры голени эпизода: из options или случайно из [params].
 
-        Равномерно, а для params.bounds.log_scale (r, beta) – равномерно по логарифму,
-        как они нормируются в наблюдении: r = 0,5 и r = 2 одинаково вероятны.
+        Для params.bounds.log_scale – равномерно по логарифму: r = 0,5 и r = 2 одинаково вероятны.
         """
-        p, rng = self.cfg["params"], self.np_random
-        log_scale = p["bounds"].get("log_scale", ())
-        out = {}
-        for k in self.PARAM_NAMES:
-            if k in options:
-                out[k] = float(options[k])
-            elif k in log_scale:
-                out[k] = float(math.exp(rng.uniform(*np.log(p[k]))))
-            else:
-                out[k] = float(rng.uniform(*p[k]))
-        return out
+        return {k: float(options[k]) if k in options else sample_param(k, self.cfg["params"], self.np_random)
+                for k in self.PARAM_NAMES}
 
     # ------------------------------------------------------------------ gym API
 

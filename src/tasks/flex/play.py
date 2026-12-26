@@ -5,6 +5,7 @@
 
     uv run python -m tasks.flex.play --run universal
     uv run python -m tasks.flex.play --run universal --EI 100 --r 1.5 --beta 0.001 --f 0.03 --L 0.5 --v-cmd 1.2
+    uv run python -m tasks.flex.play --run universal --rigid --L 0.5 --v-cmd 1.2     # жёсткие голени
     uv run python -m tasks.flex.play --run universal --video results/flex/videos/universal.mp4 --episodes 3
 """
 from tasks.flex.env import FlexWalkerEnv
